@@ -69,7 +69,7 @@ function saveState() {
 // the last copy seen, kept for when jorm is out of reach
 async function cacheState() {
   const keys = Object.keys(S.index).slice(-4000);
-  const data = { sites: S.sites, saved: S.saved, index: Object.fromEntries(keys.map(k => [k, S.index[k]])) };
+  const data = { sites: S.sites, saved: S.saved, channels: S.channels, index: Object.fromEntries(keys.map(k => [k, S.index[k]])) };
   if (AND) return viaAndroid("save", JSON.stringify(data));
   if (API) lsSet("recipes.cache", data);
 }
@@ -81,7 +81,7 @@ async function fetchState() {
 }
 function apply(st) {
   if (st.sites && st.sites.length) S.sites = st.sites;
-  S.saved = st.saved || []; S.index = { ...S.index, ...(st.index || {}) }; S.jobs = st.jobs || [];
+  S.saved = st.saved || []; S.index = { ...S.index, ...(st.index || {}) }; S.jobs = st.jobs || []; S.channels = st.channels || [];
   remember();
 }
 // take in what changed elsewhere; never while something here is still waiting to go up
@@ -303,7 +303,7 @@ const DEFAULT_SITES = [
   { id: "nyt", name: "NYT Cooking", host: "cooking.nytimes.com", kind: "nyt", search: "https://cooking.nytimes.com/search?q={q}", on: true },
   { id: "justine", name: "Justine Snacks", host: "justinesnacks.com", kind: "wp", search: "https://justinesnacks.com/?s={q}", on: true },
 ];
-const S = { index: {}, gen: 0, sites: [], saved: [], jobs: [], terms: [], pairings: {}, results: {}, open: null };
+const S = { index: {}, gen: 0, sites: [], saved: [], jobs: [], channels: [], terms: [], pairings: {}, results: {}, open: null };
 
 // ── pairings ──────────────────────────────────────────────────────────────────
 const TASTES = [["sweet", "🍯"], ["sour", "🍋"], ["salty", "🧂"], ["bitter", "🌿"], ["umami", "🍄"]];
@@ -337,14 +337,15 @@ function renderPairings() {
 
 // ── YouTube -> recipe (read on jorm) ─────────────────────────────────────────
 const YT = /https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?[^\s]*v=|shorts\/|live\/|embed\/)|youtu\.be\/)[\w-]{11}[^\s]*/i;
-async function startVideo(url) {
-  showTab("saved"); toast("reading video…");
+async function startVideo(url, stay) {
+  if (!stay) showTab("saved");
+  toast("reading video…");
   let r, o;
   try { r = await call("/api/video", "POST", { url, by: WHO }); o = await r.json(); }
   catch { queue("POST", "/api/video", { url, by: WHO }); return toast("jorm is out of reach — the video will be read when it's back"); }
   if (!r.ok) return toast(o.detail || "Couldn't read that");
   await refresh();
-  if (o.done) { const rec = S.saved.find(x => x.url === o.url); if (rec) openRecipe(rec.url, rec); }
+  if (o.done && !stay) { const rec = S.saved.find(x => x.url === o.url); if (rec) openRecipe(rec.url, rec); }
 }
 const JOB = { queued: "in line", reading: "listening…", writing: "writing the recipe…", waiting: "waiting", failed: "couldn't" };
 function jobCards() {
@@ -355,6 +356,70 @@ async function dropJob(id) {
   S.jobs = S.jobs.filter(x => x !== j); renderSaved();
   queue("DELETE", "/api/video/" + id);
   undoToast("Video dismissed", () => queue("POST", "/api/video", { url: j.url, by: j.by }));
+}
+
+// ── followed channels ────────────────────────────────────────────────────────
+// Their latest videos, listed; ＋ makes one a recipe. Nothing is turned into a recipe by itself.
+const watchUrl = id => "https://www.youtube.com/watch?v=" + id;
+const clock = s => s ? (s >= 3600 ? Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") : Math.floor(s / 60)) + ":" + String(s % 60).padStart(2, "0") : "";
+const shownPer = {};
+let findTimer, found = [];
+function followBox() {
+  let el = $("#followbox");
+  if (el) return el;
+  el = document.createElement("div"); el.id = "followbox";
+  el.innerHTML = `<input id="fin" placeholder="follow a YouTube channel — name or link" autocomplete="off" autocapitalize="off" spellcheck="false"><div id="fsugg"></div><div id="feeds"></div>`;
+  $("#left").appendChild(el);
+  el.querySelector("#fin").oninput = () => { clearTimeout(findTimer); findTimer = setTimeout(findChannels, 600); };
+  el.onclick = followClick;
+  return el;
+}
+async function findChannels() {
+  const q = $("#fin").value.trim(), box = $("#fsugg");
+  if (q.length < 3) { box.innerHTML = ""; return; }
+  box.innerHTML = `<div class="msg">…</div>`;
+  let list = null;
+  try { const r = await call("/api/channels/find?q=" + encodeURIComponent(q), "GET", null, 45000); if (r.ok) list = (await r.json()).channels; } catch { }
+  if ($("#fin").value.trim() !== q) return;
+  found = list || [];
+  const have = new Set(S.channels.map(c => c.id));
+  box.innerHTML = found.length ? found.map((c, i) => `<div class="card chan"><img src="${esc(c.img)}"><div class="t"><div>${esc(c.name)}</div><small>${esc([c.handle, c.followers && Intl.NumberFormat("en", { notation: "compact" }).format(c.followers)].filter(Boolean).join(" · "))}</small></div><button data-follow="${i}" title="Follow">${have.has(c.id) ? "✓" : "＋"}</button></div>`).join("")
+    : `<div class="msg">${list ? "no channel by that name" : "jorm is out of reach"}</div>`;
+}
+function videoCard(v) {
+  const url = watchUrl(v.id), saved = S.saved.some(r => r.url === url), job = (S.jobs || []).find(j => j.id === v.id);
+  const meat = meatTitle(v.title), fresh = v.seen && Date.now() / 1000 - v.seen < 7 * 86400;
+  return `<div class="card vid${meat ? " meat" : ""}" data-v="${v.id}"><img loading="lazy" src="https://i.ytimg.com/vi/${v.id}/mqdefault.jpg"><div class="t"><div>${meat ? "🥩 " : ""}${esc(v.title)}</div><small>${fresh ? `<b class="new">new</b> · ` : ""}${clock(v.seconds)}</small></div><button data-make="${v.id}" title="${saved ? "Saved" : job ? "Being read" : "Make a recipe"}">${saved ? "✓" : job && job.state !== "failed" ? "⏳" : "＋"}</button></div>`;
+}
+function renderFollow() {
+  const el = followBox();
+  el.querySelector("#feeds").innerHTML = S.channels.map(c => {
+    const all = [...(c.videos || [])].sort((a, b) => meatTitle(a.title) - meatTitle(b.title)), n = shownPer[c.id] || 6;     // stable: newest first, meat after
+    return `<h3 class="sh">${c.img ? `<img src="${esc(c.img)}">` : ""}<span>${esc(c.name)}</span><button data-un="${c.id}" title="Unfollow">×</button></h3>`
+      + (all.length ? all.slice(0, n).map(videoCard).join("") : `<div class="msg">${c.at ? "no videos found" : "getting the videos…"}</div>`)
+      + (all.length > n ? `<button class="more" data-more="${c.id}">⌄</button>` : "");
+  }).join("");
+  el.classList.toggle("tabhide", !$("#tab-f").classList.contains("on"));
+}
+async function followClick(e) {
+  const d = (e.target.closest("button") || {}).dataset || {};
+  if (d.follow != null) {
+    const c = found[+d.follow];
+    if (!c || S.channels.some(x => x.id === c.id)) return;
+    S.channels.push({ ...c, videos: [] }); $("#fin").value = ""; $("#fsugg").innerHTML = ""; renderFollow();
+    return queue("POST", "/api/channels", { id: c.id, name: c.name, img: c.img, by: WHO });
+  }
+  if (d.un) {
+    const i = S.channels.findIndex(c => c.id === d.un), [gone] = S.channels.splice(i, 1);
+    renderFollow(); queue("DELETE", "/api/channels/" + gone.id);
+    return undoToast(`${gone.name} unfollowed`, () => { S.channels.splice(i, 0, gone); renderFollow(); queue("POST", "/api/channels", { id: gone.id, name: gone.name, img: gone.img, by: gone.by, videos: gone.videos || [] }); });
+  }
+  if (d.more) { shownPer[d.more] = (shownPer[d.more] || 6) + 9; return renderFollow(); }
+  const card = e.target.closest(".card.vid"); if (!card) return;
+  const url = watchUrl(card.dataset.v), rec = S.saved.find(r => r.url === url);
+  if (rec) return openRecipe(rec.url, rec);
+  if (!d.make) return openOut(url);                              // the card itself = watch it
+  if (!(S.jobs || []).some(j => j.id === d.make && j.state !== "failed")) { await startVideo(url, true); renderFollow(); }
 }
 
 // ── search chips ──────────────────────────────────────────────────────────────
@@ -584,7 +649,7 @@ const hits = (ings, terms) => ings && terms.every(t => { const k = t.trim().toLo
   return ings.some(l => { const s = l.toLowerCase(); return alts.some(a => termRe(a).test(s)); }); });
 // meat-centered recipes are left out (the household is vegetarian): a meat/fish word in the title, or in any
 // ingredient line that isn't just a stock/sauce/paste/plant-based stand-in
-const MEAT = /\b(chicken|beef|pork|lamb|mutton|steaks?|bacon|sausages?|ham|turkey|duck|veal|brisket|meatballs?|meatloaf|burgers?|salmon|tuna|cod|shrimp|prawns?|fish|crab|lobster|scallops?|clams?|mussels?|oysters?|squid|calamari|halibut|trout|snapper|tilapia|sardines?|prosciutto|pancetta|chorizo|salami|pepperoni|carnitas|cutlets?|drumsticks?|wings?|sirloin|venison|rabbit|goose|liver|short ribs?|spare ?ribs?|ribs|meat|chuck|flank|tenderloin|loin|shanks?|oxtail|ribeye|poultry|pollo|carne|cerdo|chorizo|ground meat|mince|lardons?|guanciale|pastrami|kielbasa)\b/i;
+const MEAT = /\b(chickens?|schnitzels?|beef|pork|lamb|mutton|steaks?|bacon|sausages?|ham|turkey|duck|veal|brisket|meatballs?|meatloaf|burgers?|salmon|tuna|cod|shrimp|prawns?|fish|crab|lobster|scallops?|clams?|mussels?|oysters?|squid|calamari|halibut|trout|snapper|tilapia|sardines?|prosciutto|pancetta|chorizo|salami|pepperoni|carnitas|cutlets?|drumsticks?|wings?|sirloin|venison|rabbit|goose|liver|short ribs?|spare ?ribs?|ribs|meat|chuck|flank|tenderloin|loin|shanks?|oxtail|ribeye|poultry|pollo|carne|cerdo|chorizo|ground meat|mince|lardons?|guanciale|pastrami|kielbasa)\b/i;
 const MEAT_OK = /\b(cauliflower|mushroom|eggplant|aubergine|tofu|vegan|vegetarian|veggie|veg|lentil|bean|chickpea|tempeh|seitan|jackfruit|vegetable|coconut|plant|carrot|celery|beet|cabbage|squash)\b/i;
 const MEAT_MINOR = /\b(broth|stock|bouillon|sauce|paste|mushroom|coconut|vegan|veggie|plant|tofu|tempeh|seitan|jackfruit|bone broth|bouillon cubes?|base|flavou?red|anchov(y|ies)|worcestershire)\b|sauce/i;
 const meatTitle = t => MEAT.test(t) && !MEAT_OK.test(t);
@@ -929,7 +994,7 @@ function renderSaved() {
   el.innerHTML = S.saved.length || (S.jobs || []).length ? `<h3 class="sh">🔖 Saved</h3>` + jobCards() + order.map(i => [S.saved[i], i]).map(([x, i]) =>
     `<div class="card" data-s="saved" data-i="${i}">${x.img ? `<img loading="lazy" src="${esc(x.img)}">` : `<div class="ph"></div>`}<div class="t"><div>${byDot(x)}${x.loved ? "♥︎ " : ""}${(mealOf(x) || {}).stars?.length ? "★ " : ""}${esc(x.name)}</div><small>${esc(srcOf(x))}</small></div></div>`).join("") : "";
   el.classList.toggle("tabhide", !$("#tab-v").classList.contains("on"));
-  renderParts();
+  renderParts(); renderFollow();
   el.onclick = e => {
     if (e.target.dataset.drop) return dropJob(e.target.dataset.drop);
     const c = e.target.closest(".card:not(.job)"); if (c) openRecipe(S.saved[+c.dataset.i].url, S.saved[+c.dataset.i]);
@@ -965,17 +1030,19 @@ if (AND) {
 
 // ── tabs: search / saved / components ─────────────────────────────────────────
 function showTab(t) {
-  if (t !== "saved" && t !== "parts") t = "search";
-  [["#tab-s", "search"], ["#tab-v", "saved"], ["#tab-p", "parts"]].forEach(([b, n]) => $(b).classList.toggle("on", t === n));
+  if (t !== "saved" && t !== "parts" && t !== "follow") t = "search";
+  [["#tab-s", "search"], ["#tab-v", "saved"], ["#tab-f", "follow"], ["#tab-p", "parts"]].forEach(([b, n]) => $(b).classList.toggle("on", t === n));
   ["#top", "#sites", "#dbxbox", "#siteadd", "#often", "#pair", "#results"].forEach(s => { const e = $(s); if (e) e.classList.toggle("tabhide", t !== "search"); });
   const sb = document.getElementById("savedbox"); if (sb) sb.classList.toggle("tabhide", t !== "saved");
   const pb = document.getElementById("partsbox"); if (pb) pb.classList.toggle("tabhide", t !== "parts");
+  const fb = document.getElementById("followbox"); if (fb) fb.classList.toggle("tabhide", t !== "follow");
   $("#left").scrollTop = 0;
   try { localStorage.setItem("recipes.tab", t); } catch { }
 }
 $("#tab-s").onclick = () => showTab("search");
 $("#tab-v").onclick = () => showTab("saved");
 $("#tab-p").onclick = () => showTab("parts");
+$("#tab-f").onclick = () => showTab("follow");
 // scrolling the results = reading them: put the keyboard away
 $("#left").addEventListener("scroll", () => { const a = document.activeElement; if (a && a.matches("input")) a.blur(); }, { passive: true });
 

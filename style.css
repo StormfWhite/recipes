@@ -104,3 +104,13 @@ h3.sh{margin:12px 0 6px;font-size:12px;font-weight:600;color:var(--dim);letter-s
 .card.job{cursor:default}
 .card.job button{flex:none;border:0;background:none;color:var(--dim)}
 @media(max-width:400px){#detail .bar{gap:4px}#detail .bar button{flex:1 1 0;min-width:0;max-width:44px;padding:0}}
+
+/* followed channels */
+#followbox #fin{width:100%}
+#followbox h3.sh img{width:22px;height:22px;border-radius:50%}
+#followbox h3.sh span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#followbox h3.sh button,.card.vid button,.card.chan button{flex:none}
+#followbox h3.sh button{border:0;background:none;color:var(--dim);height:28px}
+.card.vid img{width:96px;height:54px}
+.card.chan img{border-radius:50%;width:44px;height:44px}
+b.new{color:var(--acc);font-weight:600}
