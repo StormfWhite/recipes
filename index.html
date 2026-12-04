@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head>
+<script>(function(){var J="https://jorm.tail74ab32.ts.net:10008";if(location.hostname.indexOf("github.io")<0)return;
+var q=new URLSearchParams(location.search).get("who");if(q)localStorage.setItem("recipes.who",JSON.stringify(q));
+function get(u,o){var c=new AbortController();setTimeout(function(){c.abort()},5000);return fetch(J+u,Object.assign({signal:c.signal,cache:"no-store"},o))}
+(async function(){var box=JSON.parse(localStorage.getItem("recipes.outbox")||"[]");
+while(box.length){var o=box[0],r=await get(o.path,{method:o.method,headers:o.body?{"content-type":"application/json"}:{},body:o.body?JSON.stringify(o.body):undefined});if(r.status>=500)break;box.shift();localStorage.setItem("recipes.outbox",JSON.stringify(box))}
+var st=await (await get("/api/state")).json();try{localStorage.setItem("recipes.cache",JSON.stringify(st))}catch(e){}
+location.replace(J+"/"+location.search)})().catch(function(){});})();</script>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Recipes</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Recipes">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<nav id="tabs"><button id="tab-s" class="on" title="Search">⌕</button><button id="tab-v" title="Saved">🔖<small id="nsaved"></small></button><button id="tab-p" title="Components: salad and dressing blueprints">🥣</button></nav>
+<header id="top">
+  <div id="q"><span id="chips"></span><input id="qin" placeholder="ingredients or a YouTube link" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+  <button id="go" title="Search">⌕</button>
+  <button id="addsite" title="Add a site">＋</button>
+  <button id="dbx" title="Connect Dropbox (links Meal Planner)" hidden>☁</button>
+</header>
+<div id="dbxbox" hidden>
+  <button id="dbxopen">Open Dropbox → Allow → copy the code</button>
+  <input id="dbxin" placeholder="paste the code here" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button id="dbxok" title="Connect">✓</button>
+</div>
+<div id="siteadd" hidden>
+  <input id="sin" placeholder="a site you like — name or address" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <div id="sugg"></div>
+</div>
+<div id="sites"></div>
+<main id="split">
+  <section id="left">
+    <div id="often" class="pc" hidden></div>
+    <div id="pair"></div>
+    <div id="results"></div>
+  </section>
+  <aside id="right" hidden>
+    <div id="detail"></div>
+  </aside>
+</main>
+<div id="toast" hidden></div>
+<script src="parts.js"></script>
+<script src="app.js"></script>
+</body></html>
