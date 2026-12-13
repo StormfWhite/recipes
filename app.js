@@ -877,6 +877,12 @@ async function openRecipe(url, have, hint) {
   }
   S.open = rec; drawDetail();
 }
+// a video recipe's written source (or the linked page that couldn't be read), one tap away
+function pageLink(rec) {
+  const u = rec.recipeFrom || rec.pageMissed;
+  if (!/^https?:/.test(u || "")) return "";
+  return ` · <a id="from" href="${esc(u)}">↗&nbsp;${esc(new URL(u).host.replace(/^www\./, ""))}${rec.recipeFrom ? "" : " (not read)"}</a>`;
+}
 function drawDetail() {
   const rec = S.open, sv = S.saved.find(r => r.url === rec.url), saved = !!sv, loved = !!(sv && sv.loved);
   $("#detail").innerHTML = `
@@ -890,12 +896,13 @@ function drawDetail() {
       ${/^https?:/.test(rec.url) ? `<button id="ext" title="Open the site">↗</button>` : ""}</div>
     ${rec.img ? `<img class="hero" src="${esc(rec.img)}">` : ""}
     <h2>${esc(rec.name)}</h2>
-    <div class="meta">${byDot(sv || {})}${esc([rec.yield && "serves " + rec.yield, rec.time, srcOf(rec), rec.videoLength].filter(Boolean).join(" · "))}</div>
+    <div class="meta">${byDot(sv || {})}${esc([rec.yield && "serves " + rec.yield, rec.time, srcOf(rec), rec.videoLength].filter(Boolean).join(" · "))}${pageLink(rec)}</div>
     ${rec.tip ? `<p class="tip">${esc(rec.tip)}</p>` : ""}
     <ul>${rec.ingredients.map((i, k) => ((rec.groups || [])[k] && rec.groups[k] !== rec.groups[k - 1] ? `<li class="grp">${esc(rec.groups[k])}</li>` : "") + `<li>${esc(i)}</li>`).join("")}</ul>
     <ol>${rec.steps.map((i, k) => `<li>${esc(i)}${(rec.tips || [])[k] ? `<div class="steptip">${esc(rec.tips[k])}</div>` : ""}</li>`).join("")}</ol>
     <div id="said" hidden></div>`;
   $("#back").onclick = closeDetail;
+  if ($("#from")) $("#from").onclick = e => { e.preventDefault(); openOut(rec.recipeFrom || rec.pageMissed); };
   if ($("#words")) $("#words").onclick = async () => {
     const box = $("#said"); box.hidden = !box.hidden; $("#words").classList.toggle("on", !box.hidden);
     if (box.hidden || box.textContent) return;
@@ -982,7 +989,8 @@ function recipeText(r) {
   // a part's name goes in as a bare line between the bulleted ones: Meals reads that as a sub-heading
   const lines = r.ingredients.map((i, k) => ((r.groups || [])[k] && r.groups[k] !== r.groups[k - 1] ? r.groups[k] + "\n" : "") + "* " + i);
   const method = r.steps.map((x, k) => x + ((r.tips || [])[k] ? "\n    Tip: " + r.tips[k] : ""));
-  return `${r.name}\n${lines.join("\n")}\n\nMethod\n${method.join("\n")}${/^https?:/.test(r.url) ? "\n\n" + r.url : ""}`;
+  const from = r.recipeFrom ? "Recipe from " + r.recipeFrom + "\n" : "";      // the last link is the one Meals keeps
+  return `${r.name}\n${lines.join("\n")}\n\nMethod\n${method.join("\n")}${/^https?:/.test(r.url) ? "\n\n" + from + r.url : ""}`;
 }
 function closeDetail() { $("#right").hidden = true; S.open = null; }
 

@@ -40,6 +40,7 @@ h3.sh{margin:12px 0 6px;font-size:12px;font-weight:600;color:var(--dim);letter-s
 .card.saved .t div::before{content:"♥\FE0E ";color:var(--acc)}
 #detail h2{margin:0 0 4px;font-size:18px}
 #detail .meta{color:var(--dim);font-size:12px;margin-bottom:8px}
+#detail .meta a{color:inherit;text-decoration:underline}
 #detail img.hero{width:100%;max-height:220px;object-fit:cover;border-radius:var(--r);margin-bottom:8px}
 #detail .bar{display:flex;gap:6px;margin:8px 0;position:sticky;top:0;background:#26201b;padding:4px 0;z-index:1}
 #detail ul,#detail ol{padding-left:20px;margin:4px 0 10px}
